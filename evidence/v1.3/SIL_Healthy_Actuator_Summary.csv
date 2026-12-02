@@ -1,0 +1,4 @@
+Window,Trials,False_Alarm_Runs,False_Alarm_Samples,Max_Persistence,False Alarm Rate (%),M03 Screening
+7,210,0,0,0.6,0.0,PASS
+9,210,0,0,0.8,0.0,PASS
+11,210,1,1,1.0,0.4761904761904762,FAIL

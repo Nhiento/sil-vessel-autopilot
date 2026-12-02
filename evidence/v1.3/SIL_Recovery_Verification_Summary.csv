@@ -1,0 +1,10 @@
+Metric,Value
+Total trials,30.0
+Passing trials,30.0
+Failing trials,0.0
+Maximum detection latency (s),1.0
+Premature alarms,0.0
+Premature clears,0.0
+Recovery evaluable trials,30.0
+Maximum recovery latency (s),0.2
+Post-recovery reassertions,0.0

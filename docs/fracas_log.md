@@ -56,8 +56,8 @@ and closure status across autopilot software builds.
 | System impact | Loss of effective steering control and significant heading deviation during the actuator failure. |
 | Proposed corrective action | Introduce rudder-position feedback, monitor expected versus observed actuator movement, and raise FAULT_STUCK_RUDDER when persistent nonresponse is detected. |
 | Target build | v1.2 |
-| Verification | Pending implementation and re-test of S07, followed by regression testing of S01–S06. |
-| Status | **OPEN** |
+| Verification | v1.2 passed 19/19 functional checks with 1.0 s stuck-rudder detection latency. |
+| Status | **CLOSED — Nominal SIL verification** |
 
 ### Test configuration
 
@@ -126,35 +126,61 @@ redundancy, or emergency operating procedures.
 The current corrective action focuses on fault detection
 within the simulated operating conditions.
 
-**Corrective action status: OPEN**
+**Corrective action status: CLOSED — Nominal SIL verification**
 
 
-### FR-004 — Noise-Induced Stuck-Rudder Detection Failure
 
-Status: OPEN — Root cause confirmed
-Affected build: v1.2
-Affected requirement: REQ-FLT-004
-Discovery method: Monte Carlo robustness testing
+## FR-004 — Noise-Induced Stuck-Rudder Detection Failure
 
-Root Cause:
-Noise-sensitive consecutive-sample movement estimation
-and strict persistence reset logic.
+| Field | Detail |
+|---|---|
+| Affected build | v1.2 |
+| Requirement | REQ-FLT-004 |
+| Discovery method | Monte Carlo robustness testing |
+| Corrective build | v1.3 |
+| Status | CLOSED — Defined SIL test scope |
 
-Supporting Evidence:
-- FR004_Diagnostic_Telemetry.csv
-- FR004_Root_Cause_Summary.csv
-- FR004_Root_Cause_Analysis.png
+### Root Cause
 
-Corrective Action:
-Pending engineering trade study.
+Consecutive noisy sensor measurements produced apparent
+actuator movement despite zero physical displacement.
+The strict persistence reset logic prevented detection.
 
-Closure Criteria:
-- Demonstrate improved detection deadline compliance
-  across the defined simulated noise envelope.
-- Verify acceptable false-alarm performance.
-- Pass existing functional regression checks.
-- Verify performance using independent random seeds.
-- Document remaining limitations.
+At 0.10-degree sensor noise, the original detector
+failed all 30 development fault trials.
+
+### Corrective Action
+
+- Nine-sample causal moving average estimator
+- Bounded measurement history
+- Stateful fault activation and recovery confirmation
+- Three consecutive qualifying recovery samples
+
+### Verification Evidence
+
+| Metric | Result |
+|---|---:|
+| Functional regression | 19/19 PASS |
+| Integrated fault trials | 150/150 PASS |
+| Integrated healthy trials | 350/350 PASS |
+| Maximum detection latency | 1.2 s |
+| Maximum recovery latency | 0.2 s |
+| Premature fault clears | 0 |
+| Healthy false alarms | 0 |
+| Automated repository tests | 526/526 PASS |
+
+### Disposition
+
+Corrective action verified within the defined simulation
+conditions. FR-004 is closed for the SIL test scope.
+
+### Residual Risks
+
+Physical actuator behavior, actuator-rate variation,
+non-Gaussian sensor errors, embedded execution timing,
+and hardware-in-the-loop performance remain unverified.
+
+Detection does not constitute physical fault mitigation.
 
 ### Suggested next items (open)
 

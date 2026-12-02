@@ -31,9 +31,17 @@ def run_scenario(scenario, build="v1.1", dt=DT, **gain_overrides):
         spd_sp = scenario.speed_sp(t)
 
         hdg_meas = vessel.read_heading_sensor(t)
+
+        rudder_meas = vessel.read_rudder_position_sensor()
         rudder_cmd, throttle_cmd, status = ap.update(
-            hdg_meas, vessel.read_yaw_rate_sensor(), vessel.read_speed_sensor(),
-            hdg_sp, spd_sp, dt)
+            hdg_meas,
+            vessel.read_yaw_rate_sensor(),
+            vessel.read_speed_sensor(),
+            hdg_sp,
+            spd_sp,
+            dt,
+            rudder_meas=rudder_meas
+        )
 
         rows.append(dict(
             t=t,
@@ -43,6 +51,12 @@ def run_scenario(scenario, build="v1.1", dt=DT, **gain_overrides):
             yaw_rate=vessel.yaw_rate_deg_s,
             rudder_cmd=rudder_cmd,
             rudder_actual=vessel.rudder_deg,
+            rudder_meas=rudder_meas,
+            stuck_time_s=ap.stuck_time_s,
+            v13_stuck_active=(
+                ap.stuck_rudder_active
+                if build == "v1.3" else None
+        ),
             speed_sp=spd_sp,
             speed_kn=vessel.read_speed_sensor(),
             throttle=throttle_cmd,

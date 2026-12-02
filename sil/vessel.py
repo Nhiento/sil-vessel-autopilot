@@ -42,8 +42,12 @@ class VesselParams:
 class Environment:
     yaw_disturbance_deg_s2: float = 0.0   # constant current/wind moment
     heading_noise_std_deg: float = 0.0    # heading sensor noise
+    rudder_noise_std_deg: float = 0.0
     dropouts: list = field(default_factory=list)  # [(t_start, t_end), ...]
     seed: int = 0
+
+    # NEW: Scheduled stuck-rudder faults
+    rudder_stuck_intervals: list = field(default_factory=list)
 
 
 class Vessel:
@@ -52,22 +56,51 @@ class Vessel:
         self.p = params
         self.env = env
         self.rng = np.random.default_rng(env.seed)
-
+        # Independent random generator for rudder sensor noise
+        self.rudder_rng = np.random.default_rng(env.seed + 1)
+                                    
         self.heading_deg = heading0_deg
         self.yaw_rate_deg_s = 0.0
         self.speed_ms = speed0_kn * KNOT
         self.rudder_deg = 0.0
+
+        # NEW: Track elapsed simulation time
+        self.sim_time_s = 0.0
 
     # ------------------------------------------------------------------
     def step(self, rudder_cmd_deg: float, throttle_cmd: float, dt: float):
         """Advance the simulation by dt seconds."""
         p = self.p
 
-        # Rudder actuator: rate limit, then position limit
-        max_move = p.rudder_rate_deg_s * dt
-        delta = np.clip(rudder_cmd_deg - self.rudder_deg, -max_move, max_move)
-        self.rudder_deg = float(np.clip(self.rudder_deg + delta,
-                                        -p.rudder_limit_deg, p.rudder_limit_deg))
+        
+        # Check whether a stuck-rudder fault is active
+        rudder_stuck = any(
+            start <= self.sim_time_s < end
+            for start, end in self.env.rudder_stuck_intervals
+        )
+
+        # Only move the rudder when it is not stuck
+        if not rudder_stuck:
+
+            # Apply actuator movement-rate limit
+            max_move = p.rudder_rate_deg_s * dt
+
+            delta = np.clip(
+                rudder_cmd_deg - self.rudder_deg,
+                -max_move,
+                max_move
+            )
+
+            # Apply mechanical position limit
+            self.rudder_deg = float(np.clip(
+                self.rudder_deg + delta,
+                -p.rudder_limit_deg,
+                p.rudder_limit_deg
+            ))
+
+        # During a stuck-rudder fault,
+        # self.rudder_deg remains unchanged.
+
 
         # Steering gets stronger as the boat goes faster
         speed_kn = self.speed_ms / KNOT
@@ -85,6 +118,9 @@ class Vessel:
         drag = p.drag_coeff * self.speed_ms * abs(self.speed_ms)
         self.speed_ms += (thrust - drag) / p.mass_kg * dt
 
+        # NEW: Advance simulation time
+        self.sim_time_s = round(self.sim_time_s + dt, 9)
+
     # ------------------------------------------------------------------
     def read_heading_sensor(self, t: float):
         """Return a noisy heading measurement, or None during a dropout."""
@@ -100,3 +136,15 @@ class Vessel:
 
     def read_speed_sensor(self):
         return self.speed_ms / KNOT
+        
+    def read_rudder_position_sensor(self):
+        """Return the measured rudder position in degrees."""
+
+        noise = 0.0
+
+        if self.env.rudder_noise_std_deg > 0:
+            noise = self.rudder_rng.normal(
+                0.0,
+                self.env.rudder_noise_std_deg
+            )
+        return self.rudder_deg + noise

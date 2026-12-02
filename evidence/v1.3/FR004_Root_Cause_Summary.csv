@@ -1,0 +1,15 @@
+Metric,Value
+Fault interval duration (s),20.0
+Total fault samples,200
+Samples with expected movement,199
+Maximum physical movement (deg),0.0
+Maximum observed movement (deg),0.4164947025625878
+Mean observed movement (deg),0.11036158095964257
+Motion tolerance (deg),0.05
+Tolerance exceedance samples,151
+Tolerance exceedance rate (%),75.87939698492463
+Noise-induced movement samples,151
+Noise-induced timer resets,35
+Maximum persistence time (s),0.3
+Required persistence time (s),1.0
+Fault detected,False
