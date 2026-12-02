@@ -8,7 +8,7 @@ For every software build and every scenario:
   4. write a traceability matrix, a markdown report, and plots
 
 Usage:
-    python run_campaign.py                  # both builds
+    python run_campaign.py                  # all builds (v1.0 - v1.3)
     python run_campaign.py --builds v1.1    # one build
 """
 

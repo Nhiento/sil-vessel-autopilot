@@ -182,6 +182,76 @@ and hardware-in-the-loop performance remain unverified.
 
 Detection does not constitute physical fault mitigation.
 
+---
+
+## FR-005 — Stuck-rudder verification covered only one fault geometry
+
+| Field | Detail |
+|---|---|
+| Affected build | v1.3 |
+| Requirements | REQ-FLT-004, REQ-FLT-006 (new: REQ-FLT-005, REQ-FLT-006) |
+| Discovery method | Test coverage review + fault-geometry sweep |
+| Status | PARTIALLY CLOSED — one residual issue open (see 5.3) |
+
+### 5.1 Finding: latency headline came from the easiest case
+
+All 150 noise-robustness fault trials used S07, where the rudder
+sticks while already parked at its +35° stop. The 9-sample movement
+filter has nothing left to flush, so detection takes only the 1.0 s
+persistence time (1.2 s with noise).
+
+When the rudder sticks mid-slew, the filter still holds samples from
+when it was moving and must flush (0.8 s) before the persistence timer
+can start. Detection then takes **1.8 s**, 90% of the 2.0 s limit.
+The published "maximum detection latency 1.2 s" was not a worst case.
+
+v1.2 (no filter) detects the same mid-slew fault in 1.0 s at zero
+noise, so the 0.8 s is the latency cost of v1.3's noise robustness.
+
+**Corrective action:** added S08 (sticks mid-slew) to the test matrix
+and `sil/fault_sweep.py`, which moves the fault onset across the whole
+rudder travel (10 onsets × 3 noise levels × 5 seeds = 150 trials).
+Worst case is now reported as worst case: 1.8 s detection, 0.5 s
+recovery, 150/150 PASS.
+
+### 5.2 Finding: REQ-FLT-004 was not testable as written
+
+"A stuck rudder shall be detected within 2 seconds" was timed from
+fault onset. If the rudder sticks on a straight course, the autopilot
+is not asking it to move, so the fault cannot be observed by any
+detector. Probe: rudder sticks at 30 s, turn ordered at 32 s. The
+detector flagged it 1.0 s after the turn order, but the onset-based
+metric reported 3.0 s, a FAIL.
+
+**Corrective action:** REQ-FLT-004 reworded to time detection from the
+first commanded movement ≥ 0.5° that the actuator does not follow
+(the same 0.5° threshold the detector uses). S09 verifies this case.
+The metric returns FAIL if a scenario never creates a movement demand,
+so a badly designed scenario cannot pass silently.
+
+False-alarm and recovery checks existed only in pytest, not in the
+requirement register. Added REQ-FLT-005 (no false alarms, S01–S06) and
+REQ-FLT-006 (alarm clears within 1.0 s, S07–S09) so they appear in the
+traceability matrix.
+
+### 5.3 Residual issue (OPEN): alarm stays latched after a release next to the stop
+
+Reproduction: S08 with the rudder stuck from 8.4 s to 18.4 s (frozen
+about 1° short of its +35° stop). On release, the rudder moves one
+step to the stop and stops, because the autopilot is not asking for
+more. Recovery confirmation needs 3 consecutive samples with movement
+demand, so the alarm stays on for **11.5 s** with a healthy actuator,
+until the next maneuver.
+
+Captured as `test_recovery_after_release_next_to_stop`, marked
+`xfail(strict=True)`: when this is fixed, the test will XPASS and
+fail the suite, forcing the marker to be removed.
+
+Candidate fixes (need a trade study against false clears):
+confirm recovery when the observed position reaches the commanded
+position, or count any sample where the rudder follows the command
+within tolerance as recovery evidence.
+
 ### Suggested next items (open)
 
 - Add a sensor *plausibility* check (stuck or jumping values, not just missing ones).

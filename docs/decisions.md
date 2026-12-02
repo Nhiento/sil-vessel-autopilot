@@ -196,3 +196,28 @@ The decision process was inspired by mandatory acceptance
 criteria and comparative engineering evaluation.
 Formal NASA or defense-standard compliance is not claimed.
 
+
+---
+
+## Why time stuck-rudder detection from the movement demand, not fault onset?
+
+A stuck rudder only becomes observable when the autopilot asks it to move.
+If it sticks on a straight course, the rudder is already where the
+autopilot wants it, and no detector, however good, can tell. Timing from
+onset made REQ-FLT-004 fail for reasons the software could not control
+(FR-005). The new start point is the first control cycle where the
+command and the true rudder position differ by at least 0.5°, the same
+threshold the detector uses for "movement expected".
+
+Trade-off: in a real system there is no ground-truth rudder position, so
+this definition only works in simulation. On hardware the same
+requirement would be verified against a calibrated reference sensor.
+
+## Why sweep the fault onset instead of adding more random seeds?
+
+Random seeds only change the noise. The detector's latency depends far
+more on *where the rudder is* when it sticks (parked vs. moving), because
+that decides whether the movement filter has to flush first. 500 trials
+of the same geometry hid a 1.8 s worst case behind a 1.2 s headline.
+Sweeping the onset across the full rudder travel tests the variable that
+actually matters.
