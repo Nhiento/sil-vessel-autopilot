@@ -97,6 +97,35 @@ SCENARIOS = [
         ),
     ),
 
+    # S07 sticks the rudder while it is parked at its +35 deg stop, which is
+    # the easiest case for the detector (its movement filter is already
+    # settled). S08 and S09 cover the other two fault geometries.
+    Scenario(
+        id="S08",
+        title="Rudder sticks mid-slew",
+        objective="Verify stuck-rudder detection when the rudder freezes "
+                  "while it is still moving (worst case for the movement filter)",
+        duration_s=90,
+        heading0_deg=0.0,
+        speed0_kn=10.0,
+        heading_cmds=[(0, 0), (5, 90)],
+        env=Environment(
+            rudder_stuck_intervals=[(6.0, 16.0)]
+        ),
+    ),
+    Scenario(
+        id="S09",
+        title="Rudder sticks on a steady course, turn ordered later",
+        objective="Verify detection latency is measured from the first "
+                  "movement demand, not from the (unobservable) fault onset",
+        duration_s=90,
+        heading0_deg=0.0,
+        speed0_kn=10.0,
+        heading_cmds=[(0, 0), (35, 30)],
+        env=Environment(
+            rudder_stuck_intervals=[(30.0, 50.0)]
+        ),
+    ),
 ]
 
 SCENARIO_BY_ID = {s.id: s for s in SCENARIOS}
