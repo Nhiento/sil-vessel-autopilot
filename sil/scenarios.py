@@ -78,6 +78,25 @@ SCENARIOS = [
         objective="Verify speed control from rest",
         duration_s=120, speed0_kn=0.0, speed_cmds=[(0, 10.0)],
     ),
+    Scenario(
+        id="S07",
+        title="Stuck rudder during heading maneuver",
+        objective="Verify stuck-rudder fault detection",
+        duration_s=120,
+        heading0_deg=0.0,
+        speed0_kn=10.0,
+
+        heading_cmds=[
+            (0, 0),
+            (5, 90),
+            (20, 0)
+        ],
+
+        env=Environment(
+            rudder_stuck_intervals=[(20.0, 40.0)]
+        ),
+    ),
+
 ]
 
 SCENARIO_BY_ID = {s.id: s for s in SCENARIOS}

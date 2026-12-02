@@ -13,7 +13,7 @@ from sil.harness import run_scenario
 from sil.requirements import REQUIREMENTS
 from sil.scenarios import SCENARIO_BY_ID
 
-RELEASE_BUILD = "v1.1"
+RELEASE_BUILD = "v1.3"
 
 CASES = [(r, sid) for r in REQUIREMENTS for sid in r.scenarios]
 

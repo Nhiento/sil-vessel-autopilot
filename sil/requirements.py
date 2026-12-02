@@ -86,6 +86,31 @@ def fault_detect_latency(df, sc, thr):
     return val, val <= thr
 
 
+def stuck_rudder_detect_latency(df, sc, thr):
+    """Measure the time required to detect a stuck rudder."""
+
+    # 1. Retrieve the scheduled fault interval
+    fault_start, fault_end = sc.env.rudder_stuck_intervals[0]
+
+    # 2. Find when the autopilot reports the fault
+    flagged = df[
+        (df.t >= fault_start) &
+        (df.t < fault_end) &
+        (df.status == "FAULT_STUCK_RUDDER")
+    ]
+
+    # 3. Calculate detection latency
+    if flagged.empty:
+        val = float("inf")
+    else:
+        val = round(
+            float(flagged.t.iloc[0] - fault_start), 9
+        )
+
+    # 4. Evaluate the requirement
+    return val, val <= thr
+
+
 def peak_deviation_after_fault(df, sc, thr):
     """Worst heading excursion beyond the commanded course (deg)."""
     val = overshoot_beyond_target(df, sc)
@@ -123,7 +148,7 @@ def speed_overshoot_pct(df, sc, thr):
 # ---------------------------------------------------------------------------
 # Requirement register
 # ---------------------------------------------------------------------------
-ALL_IDS = ["S01", "S02", "S03", "S04", "S05", "S06"]
+ALL_IDS = ["S01", "S02", "S03", "S04", "S05", "S06", "S07"]
 
 REQUIREMENTS = [
     Requirement("REQ-HDG-001",
@@ -162,4 +187,15 @@ REQUIREMENTS = [
     Requirement("REQ-SPD-002",
                 "Speed overshoot shall not exceed 5%.",
                 "Test", 5.0, "%", ["S06"], speed_overshoot_pct),
+    
+    Requirement(
+        "REQ-FLT-004",
+        "A stuck rudder shall be detected within 2 seconds.",
+        "Test",
+        2.0,
+        "s",
+        ["S07"],
+        stuck_rudder_detect_latency
+    ),
+
 ]

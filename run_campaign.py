@@ -41,7 +41,9 @@ CREATE TABLE IF NOT EXISTS test_runs (
 CREATE TABLE IF NOT EXISTS measurements (
     run_id INTEGER, t REAL, heading_sp REAL, heading_true REAL,
     heading_meas REAL, yaw_rate REAL, rudder_cmd REAL, rudder_actual REAL,
-    speed_sp REAL, speed_kn REAL, throttle REAL, status TEXT);
+    speed_sp REAL, speed_kn REAL, throttle REAL, status TEXT,
+    rudder_meas REAL, stuck_time_s REAL,
+    v13_stuck_active INTEGER);
 CREATE TABLE IF NOT EXISTS results (
     run_id INTEGER, req_id TEXT, measured REAL, threshold REAL,
     units TEXT, passed INTEGER);
@@ -95,7 +97,7 @@ def plot_before_after(runs, sc_id, path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--builds", nargs="+", default=["v1.0", "v1.1"])
+    ap.add_argument("--builds", nargs="+", default=["v1.0", "v1.1", "v1.2", "v1.3"])
     ap.add_argument("--db", default=str(RESULTS / "sil_results.db"))
     args = ap.parse_args()
 

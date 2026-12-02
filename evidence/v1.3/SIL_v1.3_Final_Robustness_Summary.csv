@@ -1,0 +1,14 @@
+Metric,Value
+Fault trials,150.0
+Fault trials passed,150.0
+Healthy trials,350.0
+Healthy trials passed,350.0
+Total trials,500.0
+Total trials passed,500.0
+Maximum detection latency (s),1.2
+Maximum recovery latency (s),0.2
+Premature alarms,0.0
+Premature clears,0.0
+Post-recovery reassertions,0.0
+Healthy false alarm samples,0.0
+Implementation equivalence failures,0.0

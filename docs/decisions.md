@@ -132,3 +132,67 @@ engineering decision-making.
 These findings apply to the tested simulation conditions
 and do not establish complete real-world vessel reliability.
 
+
+---
+
+## v1.3 — Noise-Tolerant Actuator Fault Detector
+
+### Decision
+
+Use a nine-sample causal moving average with stateful
+fault activation and recovery confirmation.
+
+### Alternatives Evaluated
+
+- Increased motion tolerance
+- Moving average windows of 3, 5, 7, 9 and 11 samples
+- Separate fault activation and recovery logic
+
+### Selection Rationale
+
+The seven-sample filter passed initial detection and
+false-alarm screening but exhibited weaker alarm continuity.
+
+The eleven-sample filter generated a false alarm in S04
+at 61.8 seconds despite zero rudder-position sensor noise.
+Direction reversals caused genuine movement to cancel
+within the filtered movement estimate.
+
+The nine-sample filter provided a better balance between
+noise suppression, responsiveness and false-alarm resistance.
+
+Separate recovery confirmation eliminated premature
+fault clearing in the development recovery campaign.
+
+### Implementation
+
+- Control frequency: 10 Hz
+- Filter window: 9 samples
+- Motion tolerance: 0.05 degrees
+- Expected minimum movement: 0.5 degrees
+- Activation persistence: 1.0 second
+- Recovery confirmation: 3 consecutive samples
+- Constant-time movement difference calculation
+- Bounded measurement history
+
+### Verification
+
+- 150/150 integrated fault trials passed
+- 350/350 integrated healthy actuator trials passed
+- 19/19 functional verification checks passed
+- 9,608 prototype equivalence samples matched
+- 526/526 automated repository tests passed locally
+
+### Methodological References
+
+- NASA, Survey of Trade Study Methods for Practical
+  Decision-Making.
+  https://www.nasa.gov/wp-content/uploads/2016/10/survey_of_trade_study_methods_-_baker.pdf
+
+- Think Insights, Kepner-Tregoe.
+  https://thinkinsights.net/leadership/kepner-tregoe
+
+The decision process was inspired by mandatory acceptance
+criteria and comparative engineering evaluation.
+Formal NASA or defense-standard compliance is not claimed.
+

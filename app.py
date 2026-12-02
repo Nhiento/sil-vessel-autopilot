@@ -75,7 +75,7 @@ with tab_campaign:
         m = pd.read_sql("SELECT * FROM measurements WHERE run_id=?", con,
                         params=(int(run_id),)).set_index("t")
         st.line_chart(m[["heading_sp", "heading_true"]], y_label="Heading (deg)")
-        st.line_chart(m[["rudder_cmd"]], y_label="Rudder (deg)")
+        st.line_chart(m[["rudder_cmd", "rudder_actual"]], y_label="Rudder (deg)")
         con.close()
 
 # --------------------------------------------------------------------------
@@ -85,7 +85,7 @@ with tab_bench:
     with left:
         sid = st.selectbox("Scenario ", [s.id for s in SCENARIOS], index=1,
                            format_func=lambda s: f"{s} - {SCENARIO_BY_ID[s].title}")
-        build = st.radio("Build", ["v1.0", "v1.1"], index=1, horizontal=True)
+        build = st.radio("Build", ["v1.0", "v1.1", "v1.2", "v1.3"], index=3, horizontal=True)
         kp = st.slider("Kp", 0.5, 8.0, 4.0, 0.5)
         ki = st.slider("Ki", 0.0, 0.2, 0.03, 0.01)
         kd = st.slider("Kd", 0.0, 30.0, 14.0, 1.0)
@@ -103,7 +103,7 @@ with tab_bench:
         for r in REQUIREMENTS:
             if sid not in r.scenarios:
                 continue
-            if r.id.startswith("REQ-FLT") and not env.dropouts:
+            if r.id in ["REQ-FLT-001", "REQ-FLT-002", "REQ-FLT-003"] and not env.dropouts:
                 continue
             val, ok = r.metric(df, sc_run, r.threshold)
             rows.append(dict(Requirement=r.id, Result=badge(ok),
@@ -112,4 +112,4 @@ with tab_bench:
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
         t = df.set_index("t")
         st.line_chart(t[["heading_sp", "heading_true"]], y_label="Heading (deg)")
-        st.line_chart(t[["rudder_cmd"]], y_label="Rudder (deg)")
+        st.line_chart(t[["rudder_cmd", "rudder_actual"]], y_label="Rudder (deg)")

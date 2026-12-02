@@ -2,7 +2,48 @@
 
 A test and verification framework for an autonomous vessel's heading and speed autopilot. The control software runs closed-loop against a simulated boat, with injected disturbances and sensor faults, and every requirement is verified automatically with a pass/fail result.
 
-**Result:** the campaign caught two defects in software build v1.0 (integrator windup and missing sensor-fault handling). After root cause analysis and fixes, v1.1 passes **17/17** requirement checks.
+**Latest verified build: v1.3**
+
+A noise-tolerant, stateful actuator fault detector
+developed through root cause analysis, Monte Carlo
+testing, engineering trade studies, and regression
+verification.
+
+## v1.3 Verification Highlights
+
+| Metric | Result |
+|---|---:|
+| System requirements | 11 |
+| Original test scenarios | 7 |
+| Functional verification | 19/19 PASS |
+| Integrated robustness trials | 500/500 PASS |
+| Automated pytest cases | 526/526 PASS |
+| Prototype equivalence samples | 9,608 |
+| Maximum detection latency | 1.2 s |
+| Maximum recovery latency | 0.2 s |
+| Healthy actuator false alarms | 0 |
+| Premature fault clears | 0 |
+
+### Key Engineering Improvements
+
+- Nine-sample causal moving average estimator
+- Stateful fault detection and recovery confirmation
+- Constant-time movement difference calculation
+- Bounded measurement history
+- Requirements-based automated verification
+- FRACAS and evidence-based design selection
+- GitHub Actions verification workflow
+
+At 0.10-degree rudder sensor noise, observed detection
+deadline compliance improved from 0% in the original
+v1.2 development campaign to 100% in the v1.3
+held-out integrated campaign.
+
+Results apply to the defined SIL simulation conditions.
+Physical hardware and operational qualification remain
+outside the current verification scope.
+
+
 
 ![Before vs after fix](results/plots/before_after_S02.png)
 
@@ -27,9 +68,9 @@ The real autopilot code never knows it is talking to a simulation. That is the p
 | Component | File | What it does |
 |---|---|---|
 | Vessel model | `sil/vessel.py` | Nomoto steering dynamics, thrust vs. hull drag, rudder position/rate limits, current disturbance, compass noise and dropouts |
-| Software under test | `sil/autopilot.py` | Heading PID + speed PI autopilot. Two builds: v1.0 (baseline) and v1.1 (fixed) |
-| Test matrix | `sil/scenarios.py` | Six scenarios from nominal to sensor failure |
-| Requirements | `sil/requirements.py` | Ten "shall" requirements, each with an automated metric and limit |
+| Software under test | `sil/autopilot.py` | Heading PID + speed PI autopilot. Four builds: v1.0 through v1.3 |
+| Test matrix | `sil/scenarios.py` | Seven scenarios including actuator fault injection |
+| Requirements | `sil/requirements.py` | Eleven "shall" requirements, each with an automated metric and limit |
 | Campaign runner | `run_campaign.py` | Runs everything, logs to SQLite, writes the traceability matrix, report, and plots |
 | Regression suite | `tests/` | pytest: one test case per requirement × scenario |
 | Dashboard | `app.py` | Streamlit test reporting + interactive test bench |
@@ -52,6 +93,8 @@ The real autopilot code never knows it is talking to a simulation. That is the p
 | REQ-SPD-001 | Reach within 0.5 kn of a 10 kn command within 60 s from rest | S06 |
 | REQ-SPD-002 | Speed overshoot ≤ 5% | S06 |
 
+| REQ-FLT-004 | Detect stuck rudder within 2 s | S07 |
+
 ## Test matrix
 
 | ID | Scenario | Objective |
@@ -63,12 +106,16 @@ The real autopilot code never knows it is talking to a simulation. That is the p
 | S05 | 6 s compass dropout mid-turn | Fault detection, safe mode, recovery |
 | S06 | Speed 0 → 10 kn | Speed control from rest |
 
+| S07 | Stuck rudder during maneuver | Actuator fault detection |
+
 ## Results
 
 | Build | Checks | Passed | Failed |
 |---|---|---|---|
-| v1.0 | 17 | 13 | 4 |
-| v1.1 | 17 | **17** | 0 |
+| v1.0 | 19 | 14 | 5 |
+| v1.1 | 19 | 18 | 1 |
+| v1.2 | 19 | 19 | 0 |
+| v1.3 | 19 | **19** | 0 |
 
 **Defects found in v1.0** (full details in `docs/fracas_log.md`):
 
@@ -126,11 +173,20 @@ node ~/teardown/sims/capture.mjs vessel-film --size 1600x900 --dpr 1.2 --out tea
 
 ---
 
-## Next steps
+## Next Steps
 
-- **Hardware-in-the-loop:** run `autopilot.py` on a Raspberry Pi and connect it to the simulator over serial, so the real processor and timing are tested.
-- **More fault modes:** stuck rudder, frozen (not missing) compass values, GPS loss.
-- **Monte Carlo testing:** run each scenario hundreds of times with random noise, currents, and speeds, and report pass rates.
-- **Gain scheduling:** verify steering performance across the full 4–15 kn speed range.
+- Telemetry data engineering and data-quality validation
+- MATLAB/Simulink model cross-verification
+- Embedded C/C++ implementation
+- Hardware-in-the-loop testing
+- Actuator-rate and timing robustness evaluation
 
-*All values are from a simplified model intended to demonstrate the verification workflow, not a specific vessel.*
+## Engineering Documentation
+
+- [FRACAS log](docs/fracas_log.md)
+- [Engineering decision log](docs/decisions.md)
+- [Verification campaign report](results/campaign_report.md)
+
+*Educational engineering project using a simplified
+vessel model. No physical-vessel qualification or
+formal defense-standard compliance is claimed.*
