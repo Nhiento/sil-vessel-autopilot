@@ -18,7 +18,7 @@ verification.
 | Functional verification | 32/32 PASS |
 | Integrated noise robustness trials | 500/500 PASS |
 | Fault-geometry sweep trials | 150/150 PASS |
-| Automated pytest cases | 690/690 PASS (+1 known issue, FR-005) |
+| Automated pytest cases | 708/708 PASS (+1 known issue, FR-005) |
 | Prototype equivalence samples | 9,608 |
 | Worst-case detection latency | 1.8 s (limit 2.0 s) |
 | Worst-case recovery latency | 0.5 s (limit 1.0 s) |
@@ -76,12 +76,13 @@ The real autopilot code never knows it is talking to a simulation. That is the p
 | Component | File | What it does |
 |---|---|---|
 | Vessel model | `sil/vessel.py` | Nomoto steering dynamics, thrust vs. hull drag, rudder position/rate limits, current disturbance, compass noise and dropouts |
-| Software under test | `sil/autopilot.py` | Heading PID + speed PI autopilot. Four builds: v1.0 through v1.3 |
+| Software under test | `sil/autopilot.py` | Heading PID + speed PI autopilot. Four builds (v1.0–v1.3) defined in one `BUILDS` table |
+| Fault detection | `sil/fault_detection.py` | Stuck-rudder detectors as standalone classes: `PersistenceDetector` (v1.2), `FilteredLatchingDetector` (v1.3) |
 | Test matrix | `sil/scenarios.py` | Nine scenarios including sensor and actuator fault injection |
 | Requirements | `sil/requirements.py` | Thirteen "shall" requirements, each with an automated metric and limit |
 | Fault sweep | `sil/fault_sweep.py` | Moves the stuck-rudder onset across the full rudder travel × noise × seeds and reports worst-case latency |
 | Campaign runner | `run_campaign.py` | Runs everything, logs to SQLite, writes the traceability matrix, report, and plots |
-| Regression suite | `tests/` | pytest: one test case per requirement × scenario, plus noise robustness and fault-geometry sweeps |
+| Regression suite | `tests/` | pytest: detector unit tests, one test case per requirement × scenario, plus noise robustness and fault-geometry sweeps |
 | Dashboard | `app.py` | Streamlit test reporting + interactive test bench |
 | FRACAS | `docs/fracas_log.md` | Failure reports, root cause, corrective action, verification |
 
