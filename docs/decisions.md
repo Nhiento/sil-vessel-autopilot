@@ -221,3 +221,28 @@ that decides whether the movement filter has to flush first. 500 trials
 of the same geometry hid a 1.8 s worst case behind a 1.2 s headline.
 Sweeping the onset across the full rudder travel tests the variable that
 actually matters.
+
+---
+
+## Why move the stuck-rudder detectors into their own classes?
+
+Originally both detectors lived inside `Autopilot.update()` behind
+`if build == "v1.2"` / `if build == "v1.3"` blocks, sharing state variables
+on the autopilot. Three problems:
+
+1. **Hidden coupling.** The actuator rate (10 deg/s) was hard-coded in the
+   detector as `10.0 * dt` and separately in the vessel model. Changing the
+   simulated actuator would have silently broken detection. The rate is now
+   `AutopilotConfig.rudder_rate_limit_deg_s`, and the harness passes in the
+   vessel's value (tested with a spy in `test_fault_detection.py`).
+2. **Untestable in isolation.** The only way to test a detector was a full
+   closed-loop simulation. As standalone classes with one method,
+   `update(cmd, meas, dt) -> bool`, they get millisecond unit tests,
+   including a direct reproduction of the FR-004 noise failure.
+3. **Build logic scattered.** Build differences are now one `BUILDS` table,
+   and an unknown build name raises an error instead of silently running
+   with no fault detection.
+
+Verification: every logged signal from all 4 builds × 9 scenarios (plus
+noisy variants) and both fault-geometry sweeps (81,672 rows) is
+bit-for-bit identical before and after the refactor.

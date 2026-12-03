@@ -18,10 +18,15 @@ DT = 0.1  # 10 Hz control loop
 def run_scenario(scenario, build="v1.1", dt=DT, **gain_overrides):
     """Run one scenario closed-loop. `gain_overrides` lets you tune
     autopilot gains, e.g. run_scenario(sc, kp=3.0)."""
-    vessel = Vessel(VesselParams(), scenario.env,
+    params = VesselParams()
+    vessel = Vessel(params, scenario.env,
                     heading0_deg=scenario.heading0_deg,
                     speed0_kn=scenario.speed0_kn)
-    ap = Autopilot(AutopilotConfig(build=build, **gain_overrides))
+    # The autopilot's actuator spec comes from the same source as the
+    # simulated actuator, so the two can never silently disagree.
+    cfg_kwargs = {"rudder_rate_limit_deg_s": params.rudder_rate_deg_s,
+                  **gain_overrides}
+    ap = Autopilot(AutopilotConfig(build=build, **cfg_kwargs))
 
     rows = []
     steps = int(round(scenario.duration_s / dt))
