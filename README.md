@@ -13,16 +13,24 @@ verification.
 
 | Metric | Result |
 |---|---:|
-| System requirements | 11 |
-| Original test scenarios | 7 |
-| Functional verification | 19/19 PASS |
-| Integrated robustness trials | 500/500 PASS |
-| Automated pytest cases | 526/526 PASS |
+| System requirements | 13 |
+| Test scenarios | 9 |
+| Functional verification | 32/32 PASS |
+| Integrated noise robustness trials | 500/500 PASS |
+| Fault-geometry sweep trials | 150/150 PASS |
+| Automated pytest cases | 690/690 PASS (+1 known issue, FR-005) |
 | Prototype equivalence samples | 9,608 |
-| Maximum detection latency | 1.2 s |
-| Maximum recovery latency | 0.2 s |
+| Worst-case detection latency | 1.8 s (limit 2.0 s) |
+| Worst-case recovery latency | 0.5 s (limit 1.0 s) |
 | Healthy actuator false alarms | 0 |
 | Premature fault clears | 0 |
+
+Worst-case latencies come from the fault-geometry sweep
+(`python -m sil.fault_sweep`). Detection takes 1.0–1.2 s when
+the rudder sticks while parked at its stop, and 1.8 s when it
+sticks mid-slew, because the 9-sample movement filter has to
+flush before the 1.0 s persistence timer can start. That
+leaves 0.2 s of margin to REQ-FLT-004.
 
 ### Key Engineering Improvements
 
@@ -69,10 +77,11 @@ The real autopilot code never knows it is talking to a simulation. That is the p
 |---|---|---|
 | Vessel model | `sil/vessel.py` | Nomoto steering dynamics, thrust vs. hull drag, rudder position/rate limits, current disturbance, compass noise and dropouts |
 | Software under test | `sil/autopilot.py` | Heading PID + speed PI autopilot. Four builds: v1.0 through v1.3 |
-| Test matrix | `sil/scenarios.py` | Seven scenarios including actuator fault injection |
-| Requirements | `sil/requirements.py` | Eleven "shall" requirements, each with an automated metric and limit |
+| Test matrix | `sil/scenarios.py` | Nine scenarios including sensor and actuator fault injection |
+| Requirements | `sil/requirements.py` | Thirteen "shall" requirements, each with an automated metric and limit |
+| Fault sweep | `sil/fault_sweep.py` | Moves the stuck-rudder onset across the full rudder travel × noise × seeds and reports worst-case latency |
 | Campaign runner | `run_campaign.py` | Runs everything, logs to SQLite, writes the traceability matrix, report, and plots |
-| Regression suite | `tests/` | pytest: one test case per requirement × scenario |
+| Regression suite | `tests/` | pytest: one test case per requirement × scenario, plus noise robustness and fault-geometry sweeps |
 | Dashboard | `app.py` | Streamlit test reporting + interactive test bench |
 | FRACAS | `docs/fracas_log.md` | Failure reports, root cause, corrective action, verification |
 
@@ -92,8 +101,13 @@ The real autopilot code never knows it is talking to a simulation. That is the p
 | REQ-FLT-003 | Back within 2° of setpoint within 45 s after the sensor returns | S05 |
 | REQ-SPD-001 | Reach within 0.5 kn of a 10 kn command within 60 s from rest | S06 |
 | REQ-SPD-002 | Speed overshoot ≤ 5% | S06 |
+| REQ-FLT-004 | Stuck rudder flagged within 2.0 s of the first commanded movement ≥ 0.5° that the actuator does not follow | S07, S08, S09 |
+| REQ-FLT-005 | No stuck-rudder alarms with a healthy actuator | S01–S06 |
+| REQ-FLT-006 | Stuck-rudder alarm clears within 1.0 s after the rudder moves again | S07, S08, S09 |
 
-| REQ-FLT-004 | Detect stuck rudder within 2 s | S07 |
+REQ-FLT-004 is timed from the first movement demand, not from fault
+onset. A rudder that sticks on a straight course is unobservable until
+the autopilot asks it to move (see S09 and FR-005 in the FRACAS log).
 
 ## Test matrix
 
@@ -105,17 +119,23 @@ The real autopilot code never knows it is talking to a simulation. That is the p
 | S04 | Heading hold, noisy compass | Accuracy with sensor noise |
 | S05 | 6 s compass dropout mid-turn | Fault detection, safe mode, recovery |
 | S06 | Speed 0 → 10 kn | Speed control from rest |
-
-| S07 | Stuck rudder during maneuver | Actuator fault detection |
+| S07 | Rudder sticks at its stop during a maneuver | Actuator fault detection (easiest geometry) |
+| S08 | Rudder sticks mid-slew | Worst case for the movement filter |
+| S09 | Rudder sticks on a steady course, turn ordered 5 s later | Latency measured from movement demand |
 
 ## Results
 
 | Build | Checks | Passed | Failed |
 |---|---|---|---|
-| v1.0 | 19 | 14 | 5 |
-| v1.1 | 19 | 18 | 1 |
-| v1.2 | 19 | 19 | 0 |
-| v1.3 | 19 | **19** | 0 |
+| v1.0 | 32 | 22 | 10 |
+| v1.1 | 32 | 26 | 6 |
+| v1.2 | 32 | 32 | 0 |
+| v1.3 | 32 | **32** | 0 |
+
+v1.0 and v1.1 have no rudder-position feedback, so they fail every
+stuck-rudder check (REQ-FLT-004/006 on S07–S09). v1.2 also passes all
+32 nominal checks, but fails the noise robustness campaign (FR-004),
+which is why v1.3 exists.
 
 **Defects found in v1.0** (full details in `docs/fracas_log.md`):
 
@@ -133,6 +153,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
 python run_campaign.py      # full campaign -> results/ (report, CSV, SQLite, plots)
+python -m sil.fault_sweep    # stuck-rudder worst-case sweep -> results/fault_geometry_sweep.csv
 pytest -v                   # regression suite
 streamlit run app.py        # dashboard + interactive test bench
 ```

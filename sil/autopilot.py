@@ -4,7 +4,7 @@ The software under test: a heading + speed autopilot.
 This is the code a real team would ship to the boat. The SIL harness
 feeds it simulated sensor readings and checks what it commands.
 
-Two builds exist so the test campaign can show a real
+Four builds exist so the test campaign can show a real
 fail -> root cause -> fix -> re-test loop:
 
   v1.0  Baseline. The heading integrator keeps accumulating while the
@@ -13,6 +13,10 @@ fail -> root cause -> fix -> re-test loop:
   v1.1  Fix. Adds anti-windup (integrator frozen while saturated) and a
         sensor-fault safe mode (rudder to midships, integrator frozen,
         fault flag raised) until the sensor comes back.
+  v1.2  Adds rudder-position feedback and a stuck-rudder detector
+        (expected vs. observed movement, 1.0 s persistence).
+  v1.3  Noise-tolerant stuck-rudder detector: 9-sample movement filter,
+        latched fault state, and 3-sample recovery confirmation.
 """
 
 from dataclasses import dataclass

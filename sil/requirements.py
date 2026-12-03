@@ -86,28 +86,86 @@ def fault_detect_latency(df, sc, thr):
     return val, val <= thr
 
 
+MOVEMENT_DEMAND_DEG = 0.5   # smallest command/position gap that counts as "the autopilot asked the rudder to move"
+
+
+def movement_demand_time(df, sc, demand_deg=MOVEMENT_DEMAND_DEG):
+    """First time, inside the stuck interval, that the autopilot commands a
+    rudder position at least `demand_deg` away from where the rudder really is.
+
+    A stuck rudder is only observable once the autopilot asks it to move.
+    If the rudder sticks on a straight course, nothing is wrong yet, so
+    detection latency is measured from this moment, not from fault onset.
+    Uses ground-truth rudder position from the simulator. Returns None if the
+    scenario never creates a movement demand during the fault.
+    """
+    start, end = sc.env.rudder_stuck_intervals[0]
+    in_fault = (df.t >= start) & (df.t < end)
+    gap = (df.rudder_cmd - df.rudder_actual).abs()
+    demand = df[in_fault & (gap >= demand_deg)]
+    return None if demand.empty else float(demand.t.iloc[0])
+
+
 def stuck_rudder_detect_latency(df, sc, thr):
-    """Measure the time required to detect a stuck rudder."""
+    """Seconds from the first movement demand during a stuck-rudder fault
+    until the autopilot reports FAULT_STUCK_RUDDER."""
 
     # 1. Retrieve the scheduled fault interval
     fault_start, fault_end = sc.env.rudder_stuck_intervals[0]
 
-    # 2. Find when the autopilot reports the fault
+    # 2. Find when the stuck rudder first becomes observable
+    demand_t = movement_demand_time(df, sc)
+    if demand_t is None:
+        # The scenario never exercised the requirement: treat as a test failure
+        return float("inf"), False
+
+    # 3. Find when the autopilot reports the fault
     flagged = df[
-        (df.t >= fault_start) &
+        (df.t >= demand_t) &
         (df.t < fault_end) &
         (df.status == "FAULT_STUCK_RUDDER")
     ]
 
-    # 3. Calculate detection latency
+    # 4. Calculate detection latency
     if flagged.empty:
         val = float("inf")
     else:
-        val = round(
-            float(flagged.t.iloc[0] - fault_start), 9
-        )
+        val = round(float(flagged.t.iloc[0] - demand_t), 9)
 
-    # 4. Evaluate the requirement
+    # 5. Evaluate the requirement
+    return val, val <= thr
+
+
+def stuck_rudder_false_alarms(df, sc, thr):
+    """Number of separate FAULT_STUCK_RUDDER alarms raised with a healthy actuator."""
+    alarm = (df.status == "FAULT_STUCK_RUDDER").astype(int)
+    rising_edges = int(((alarm.diff().fillna(alarm.iloc[0])) == 1).sum())
+    return float(rising_edges), rising_edges <= thr
+
+
+def stuck_rudder_recovery_time(df, sc, thr):
+    """Seconds from the rudder physically moving again (fault cleared)
+    until the autopilot clears FAULT_STUCK_RUDDER.
+
+    A build that never detected the fault cannot confirm recovery, so it fails.
+    """
+    fault_start, fault_end = sc.env.rudder_stuck_intervals[0]
+    stuck_flag = df.status == "FAULT_STUCK_RUDDER"
+
+    if not stuck_flag[(df.t >= fault_start) & (df.t < fault_end)].any():
+        return float("inf"), False
+
+    # First sample after the fault where the real rudder has moved
+    moved = df.rudder_actual.diff().abs() > 1e-9
+    restored = df[(df.t >= fault_end) & moved]
+    if restored.empty:
+        return float("inf"), False
+    restore_t = float(restored.t.iloc[0])
+
+    cleared = df[(df.t >= restore_t) & ~stuck_flag]
+    if cleared.empty:
+        return float("inf"), False
+    val = round(float(cleared.t.iloc[0]) - restore_t, 9)
     return val, val <= thr
 
 
@@ -148,7 +206,9 @@ def speed_overshoot_pct(df, sc, thr):
 # ---------------------------------------------------------------------------
 # Requirement register
 # ---------------------------------------------------------------------------
-ALL_IDS = ["S01", "S02", "S03", "S04", "S05", "S06", "S07"]
+ALL_IDS = ["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09"]
+HEALTHY_ACTUATOR_IDS = ["S01", "S02", "S03", "S04", "S05", "S06"]
+STUCK_RUDDER_IDS = ["S07", "S08", "S09"]
 
 REQUIREMENTS = [
     Requirement("REQ-HDG-001",
@@ -190,12 +250,33 @@ REQUIREMENTS = [
     
     Requirement(
         "REQ-FLT-004",
-        "A stuck rudder shall be detected within 2 seconds.",
+        "A stuck rudder shall be flagged within 2.0 s of the autopilot first "
+        "commanding a rudder movement of at least 0.5 deg that the actuator "
+        "does not follow.",
         "Test",
         2.0,
         "s",
-        ["S07"],
+        STUCK_RUDDER_IDS,
         stuck_rudder_detect_latency
     ),
-
+    Requirement(
+        "REQ-FLT-005",
+        "With a healthy rudder actuator, the autopilot shall raise no "
+        "stuck-rudder alarms.",
+        "Test",
+        0.0,
+        "alarms",
+        HEALTHY_ACTUATOR_IDS,
+        stuck_rudder_false_alarms
+    ),
+    Requirement(
+        "REQ-FLT-006",
+        "After a stuck rudder starts moving again, the stuck-rudder alarm "
+        "shall clear within 1.0 s.",
+        "Test",
+        1.0,
+        "s",
+        STUCK_RUDDER_IDS,
+        stuck_rudder_recovery_time
+    ),
 ]

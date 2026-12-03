@@ -30,7 +30,8 @@ def test_release_build_meets_requirement(req, scenario_id):
 
 # The test suite must be able to catch the known v1.0 defects.
 # If these ever start passing on v1.0, the tests have lost their teeth.
-KNOWN_V10_DEFECTS = [("REQ-HDG-002", "S02"), ("REQ-FLT-001", "S05")]
+KNOWN_V10_DEFECTS = [("REQ-HDG-002", "S02"), ("REQ-FLT-001", "S05"),
+                     ("REQ-FLT-004", "S08")]
 
 
 @pytest.mark.parametrize("req_id, scenario_id", KNOWN_V10_DEFECTS)
