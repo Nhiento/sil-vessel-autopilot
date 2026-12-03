@@ -19,14 +19,41 @@ fail -> root cause -> fix -> re-test loop:
         latched fault state, and 3-sample recovery confirmation.
 """
 
+
 from dataclasses import dataclass
-from collections import deque
-import math
+from typing import Optional, Type
+
+from .fault_detection import (
+    DetectorConfig,
+    FilteredLatchingDetector,
+    PersistenceDetector,
+)
 
 
 def wrap_180(angle_deg: float) -> float:
     """Wrap an angle error into [-180, 180) so the boat turns the short way."""
     return (angle_deg + 180.0) % 360.0 - 180.0
+
+
+# ---------------------------------------------------------------------------
+# Build definitions: one place that says what each build can do
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class BuildFeatures:
+    anti_windup: bool
+    sensor_fault_handling: bool
+    stuck_rudder_detector: Optional[Type] = None
+
+
+BUILDS = {
+    "v1.0": BuildFeatures(anti_windup=False, sensor_fault_handling=False),
+    "v1.1": BuildFeatures(anti_windup=True, sensor_fault_handling=True),
+    "v1.2": BuildFeatures(anti_windup=True, sensor_fault_handling=True,
+                          stuck_rudder_detector=PersistenceDetector),
+    "v1.3": BuildFeatures(anti_windup=True, sensor_fault_handling=True,
+                          stuck_rudder_detector=FilteredLatchingDetector),
+}
 
 
 @dataclass
@@ -41,6 +68,10 @@ class AutopilotConfig:
     sp_kp: float = 0.08
     sp_ki: float = 0.02
 
+    # Rudder actuator spec: max slew rate. Must match the real actuator
+    # (the SIL harness passes in the simulated vessel's value).
+    rudder_rate_limit_deg_s: float = 10.0
+
     # Actuator fault detection parameters
     rudder_expected_min_deg: float = 0.5
     rudder_motion_tolerance_deg: float = 0.05
@@ -49,14 +80,37 @@ class AutopilotConfig:
     rudder_filter_window: int = 9
     rudder_recovery_samples: int = 3
 
+    def __post_init__(self):
+        if self.build not in BUILDS:
+            raise ValueError(f"Unknown build {self.build!r}; "
+                             f"expected one of {sorted(BUILDS)}")
+
+    @property
+    def features(self) -> BuildFeatures:
+        return BUILDS[self.build]
+
     @property
     def anti_windup(self) -> bool:
-        return self.build != "v1.0"
+        return self.features.anti_windup
 
     @property
     def fault_handling(self) -> bool:
-        return self.build != "v1.0"
+        return self.features.sensor_fault_handling
 
+    def detector_config(self) -> DetectorConfig:
+        return DetectorConfig(
+            rate_limit_deg_s=self.rudder_rate_limit_deg_s,
+            expected_min_deg=self.rudder_expected_min_deg,
+            motion_tolerance_deg=self.rudder_motion_tolerance_deg,
+            persistence_s=self.rudder_persistence_s,
+            filter_window=self.rudder_filter_window,
+            recovery_samples=self.rudder_recovery_samples,
+        )
+
+
+# ---------------------------------------------------------------------------
+# The autopilot
+# ---------------------------------------------------------------------------
 
 class Autopilot:
     def __init__(self, cfg: AutopilotConfig):
@@ -65,229 +119,67 @@ class Autopilot:
         self.speed_integral = 0.0
         self.last_heading = None
         self.fault_active = False
-        
-        # NEW: Actuator fault detection state
-        self.prev_rudder_cmd = None
-        self.prev_rudder_meas = None
-        self.stuck_time_s = 0.0
-        # v1.3 detector state
-        self.rudder_history = deque(
-             maxlen=cfg.rudder_filter_window + 1
-)
 
-        self.recovery_count = 0
-        self.stuck_rudder_active = False
+        detector_cls = cfg.features.stuck_rudder_detector
+        self.stuck_detector = (detector_cls(cfg.detector_config())
+                               if detector_cls else None)
+
+    # Detector state, exposed for test logging
+    @property
+    def stuck_time_s(self) -> float:
+        return self.stuck_detector.stuck_time_s if self.stuck_detector else 0.0
+
+    @property
+    def stuck_rudder_active(self) -> bool:
+        return bool(self.stuck_detector and self.stuck_detector.active)
 
     def update(self, heading_meas, yaw_rate, speed_meas,
                heading_sp, speed_sp, dt, rudder_meas=None):
         """One control cycle. Returns (rudder_cmd_deg, throttle_cmd, status)."""
+        rudder = self._heading_control(heading_meas, yaw_rate, heading_sp, dt)
+        throttle = self._speed_control(speed_meas, speed_sp, dt)
+
+        stuck = (self.stuck_detector.update(rudder, rudder_meas, dt)
+                 if self.stuck_detector else False)
+
+        if self.fault_active:
+            status = "FAULT_SAFE_MODE"
+        elif stuck:
+            status = "FAULT_STUCK_RUDDER"
+        else:
+            status = "NORMAL"
+        return rudder, throttle, status
+
+    def _heading_control(self, heading_meas, yaw_rate, heading_sp, dt):
+        """Heading PID with sensor-fault safe mode. Returns rudder command."""
         c = self.cfg
 
-        # ---------------- Sensor fault handling ----------------
         if heading_meas is None:
             if c.fault_handling:
                 # Safe mode: rudder midships, freeze integrator, raise flag
                 self.fault_active = True
-                rudder = 0.0
-            else:
-                # v1.0 bug: silently keeps using the last (stale) reading
-                heading_meas = self.last_heading if self.last_heading is not None else 0.0
-                rudder = None
+                return 0.0
+            # v1.0 bug: silently keeps using the last (stale) reading
+            heading_meas = self.last_heading if self.last_heading is not None else 0.0
         else:
             self.fault_active = False
-            rudder = None
 
-        # ---------------- Heading PID ----------------
-        if rudder is None:
-            err = wrap_180(heading_sp - heading_meas)
-            unsat = c.kp * err + c.ki * self.heading_integral - c.kd * yaw_rate
-            rudder = max(-c.rudder_limit_deg, min(c.rudder_limit_deg, unsat))
+        err = wrap_180(heading_sp - heading_meas)
+        unsat = c.kp * err + c.ki * self.heading_integral - c.kd * yaw_rate
+        rudder = max(-c.rudder_limit_deg, min(c.rudder_limit_deg, unsat))
 
-            saturated = abs(unsat) > c.rudder_limit_deg
-            if not (c.anti_windup and saturated):
-                self.heading_integral += err * dt
-            self.last_heading = heading_meas
+        saturated = abs(unsat) > c.rudder_limit_deg
+        if not (c.anti_windup and saturated):
+            self.heading_integral += err * dt
+        self.last_heading = heading_meas
+        return rudder
 
-        # ---------------- Speed PI ----------------
+    def _speed_control(self, speed_meas, speed_sp, dt):
+        """Speed PI with clamping anti-windup. Returns throttle 0..1."""
+        c = self.cfg
         sp_err = speed_sp - speed_meas
         throttle_unsat = c.sp_kp * sp_err + c.sp_ki * self.speed_integral
         throttle = max(0.0, min(1.0, throttle_unsat))
-        if 0.0 < throttle_unsat < 1.0:          # simple anti-windup
+        if 0.0 < throttle_unsat < 1.0:
             self.speed_integral += sp_err * dt
-
-        
-        # ---------------- Actuator fault detection ----------------
-
-        stuck_detected = False
-
-        # Enable the new detector only in build v1.2
-        if c.build == "v1.2":
-
-            if (
-                rudder_meas is not None
-                and self.prev_rudder_meas is not None
-                and self.prev_rudder_cmd is not None
-            ):
-
-                # Calculate the expected actuator movement
-                expected_move = min(
-                    abs(self.prev_rudder_cmd - self.prev_rudder_meas),
-                    10.0 * dt
-                )
-
-                # Calculate the actual observed movement
-                actual_move = abs(
-                    rudder_meas - self.prev_rudder_meas
-                )
-
-                # Check whether the actuator should have moved
-                # but remains nearly stationary
-                if (
-                   expected_move >= c.rudder_expected_min_deg
-                   and actual_move <= c.rudder_motion_tolerance_deg
-                ):
-
-                    self.stuck_time_s = round(
-                        self.stuck_time_s + dt, 9
-                    )
-
-                else:
-                    self.stuck_time_s = 0.0
-
-                # Raise fault after persistent nonresponse
-                stuck_detected = (
-                    self.stuck_time_s >= c.rudder_persistence_s
-                )
-
-            else:
-                self.stuck_time_s = 0.0
-
-            # Save measurements for the next control cycle
-            self.prev_rudder_cmd = rudder
-            self.prev_rudder_meas = rudder_meas
-
-
-        
-        # ---------------- v1.3 Fault Detection ----------------
-
-        if c.build == "v1.3":
-
-            expected_move = None
-            observed_move = None
-
-            # 1. Validate sensor measurement
-            valid_measurement = (
-                rudder_meas is not None
-                and math.isfinite(rudder_meas)
-            )
-
-            if valid_measurement:
-
-                # Store latest measurement
-                self.rudder_history.append(rudder_meas)
-
-                # 2. Calculate expected movement
-                if (
-                    self.prev_rudder_cmd is not None
-                    and self.prev_rudder_meas is not None
-                ):
-
-                    expected_move = min(
-                        abs(
-                            self.prev_rudder_cmd
-                            - self.prev_rudder_meas
-                        ),
-                        10.0 * dt
-                    )
-
-                # 3. Calculate filtered movement
-                if len(self.rudder_history) == (
-                    c.rudder_filter_window + 1
-                ):
-
-                    observed_move = abs(
-                        self.rudder_history[-1]
-                        - self.rudder_history[0]
-                    ) / c.rudder_filter_window
-
-            else:
-                self.rudder_history.clear()
-
-            # 4. Determine actuator movement demand
-            movement_demand = (
-                expected_move is not None
-                and observed_move is not None
-                and expected_move >= c.rudder_expected_min_deg
-            )
-
-            nonresponse = (
-                movement_demand
-                and observed_move <= c.rudder_motion_tolerance_deg
-            )
-
-            recovery_evidence = (
-                movement_demand
-                and observed_move > c.rudder_motion_tolerance_deg
-            )
-
-            # 5. NORMAL STATE: Detect actuator failure
-            if not self.stuck_rudder_active:
-
-                if nonresponse:
-
-                    self.stuck_time_s = round(
-                        self.stuck_time_s + dt, 9
-                    )
-
-                else:
-                    self.stuck_time_s = 0.0
-
-                if (
-                    self.stuck_time_s
-                    >= c.rudder_persistence_s
-                ):
-
-                    self.stuck_rudder_active = True
-                    self.recovery_count = 0
-
-            # 6. FAULT STATE: Confirm actuator recovery
-            else:
-
-                if recovery_evidence:
-                    self.recovery_count += 1
-                else:
-                    self.recovery_count = 0
-
-                if (
-                    self.recovery_count
-                    >= c.rudder_recovery_samples
-                ):
-
-                    self.stuck_rudder_active = False
-                    self.stuck_time_s = 0.0
-                    self.recovery_count = 0
-
-            # 7. Update fault status
-            stuck_detected = self.stuck_rudder_active
-
-            # 8. Preserve inputs for next control cycle
-            self.prev_rudder_cmd = rudder
-
-            self.prev_rudder_meas = (
-                rudder_meas if valid_measurement else None
-            )
-
-
-        # ---------------- System status ----------------
-
-        if self.fault_active:
-            status = "FAULT_SAFE_MODE"
-
-        elif stuck_detected:
-            status = "FAULT_STUCK_RUDDER"
-
-        else:
-            status = "NORMAL"
-
-        return rudder, throttle, status
-
+        return throttle
